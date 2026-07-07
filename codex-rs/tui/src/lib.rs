@@ -480,6 +480,7 @@ async fn start_app_server(
 pub(crate) async fn start_app_server_for_picker(
     config: &Config,
     target: &AppServerTarget,
+    remote_cwd_override: Option<PathBuf>,
     state_db: Option<StateDbHandle>,
     environment_manager: Arc<EnvironmentManager>,
 ) -> color_eyre::Result<AppServerSession> {
@@ -497,10 +498,10 @@ pub(crate) async fn start_app_server_for_picker(
         environment_manager,
     )
     .await?;
-    Ok(AppServerSession::new(
-        app_server,
-        target.thread_params_mode(),
-    ))
+    Ok(
+        AppServerSession::new(app_server, target.thread_params_mode())
+            .with_remote_cwd_override(remote_cwd_override),
+    )
 }
 
 #[cfg(test)]
@@ -511,6 +512,7 @@ pub(crate) async fn start_embedded_app_server_for_picker(
     start_app_server_for_picker(
         config,
         &AppServerTarget::Embedded,
+        /*remote_cwd_override*/ None,
         state_db,
         Arc::new(EnvironmentManager::default_for_tests()),
     )
@@ -2129,6 +2131,31 @@ mod tests {
             Arc::new(EnvironmentManager::default_for_tests()),
         )
         .await
+    }
+
+    #[tokio::test]
+    async fn picker_app_server_preserves_remote_cwd_override() -> color_eyre::Result<()> {
+        let temp_dir = TempDir::new()?;
+        let config = build_config(&temp_dir).await?;
+        let state_db =
+            init_state_db_for_app_server_target(&config, &AppServerTarget::Embedded).await?;
+        let remote_cwd_override = PathBuf::from("repo/on/server");
+
+        let picker_app_server = start_app_server_for_picker(
+            &config,
+            &AppServerTarget::Embedded,
+            Some(remote_cwd_override.clone()),
+            state_db,
+            Arc::new(EnvironmentManager::default_for_tests()),
+        )
+        .await?;
+
+        assert_eq!(
+            picker_app_server.remote_cwd_override(),
+            Some(remote_cwd_override.as_path())
+        );
+        picker_app_server.shutdown().await?;
+        Ok(())
     }
 
     #[test]
